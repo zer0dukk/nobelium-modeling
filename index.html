@@ -1,0 +1,69 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><title>노벨륨 모델링 실험</title>
+<meta name="claude:search" content="Interactive 3D viewer for a toon-shaded anime character model with long yellow-to-green hair, one purple and one red eye, a yellow turtleneck, grey pleated skirt and white sneakers. Move the viewpoint freely: drag to orbit, slide to any part, zoom toward the pointer or fingers, and toggle smile, closed eyes, gaze following and auto-rotation. Character model turntable.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+:root{color-scheme:dark;--bg:#5f5985;--disc:#7c76a3;--ink:#fff;--on:#ffe2a0;--onink:#2c2745}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;touch-action:none;overscroll-behavior:none;-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Pretendard","Apple SD Gothic Neo","Noto Sans KR",sans-serif;overflow:hidden}
+#stage{position:fixed;inset:0;background:radial-gradient(circle at 50% 46%,var(--disc) 0 min(44vh,46vw),transparent calc(min(44vh,46vw) + 1px));touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}
+#stage:active{cursor:grabbing}canvas{display:block;width:100%;height:100%}
+#load{position:fixed;inset:0;display:grid;place-content:center;gap:12px;justify-items:center;padding:0 24px;text-align:center;pointer-events:none}
+#load i{display:block;width:220px;height:6px;border-radius:3px;background:#ffffff33;overflow:hidden}#bar{display:block;height:100%;width:0;background:var(--on)}
+#hint{flex:0 0 100%;margin:0;font-size:14px;text-align:center;word-break:keep-all;text-wrap:balance;text-shadow:0 1px 3px #2c2745;transition:opacity .5s}#hint.off{opacity:0}
+nav{position:fixed;left:0;right:0;bottom:14px;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 18px;padding:0 12px;pointer-events:none}
+nav div{display:flex;gap:4px;background:#2c2745e0;border-radius:26px;padding:4px;pointer-events:auto}
+button{font:inherit;font-size:15px;min-height:44px;padding:0 14px;border:0;border-radius:22px;background:none;color:var(--ink);cursor:pointer;white-space:nowrap;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button:hover{background:#ffffff1f}button[aria-pressed=true]{background:var(--on);color:var(--onink);font-weight:600}button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media(max-width:480px){button{padding:0 11px;font-size:14px}}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/build/three.module.js","three/examples/jsm/":"./vendor/jsm/"}}</script></head><body>
+<div id="stage" aria-label="3D 캐릭터 모델. 끌어서 회전, 두 손가락이나 오른쪽 버튼으로 이동, 휠이나 두 손가락 벌리기로 확대, 두 번 눌러 가까이 보기"></div>
+<div id="load"><span id="msg">모델 불러오는 중</span><i><b id="bar"></b></i></div>
+<nav><p id="hint" hidden></p><div><button id="home">처음 위치</button></div>
+<div id="tog"><button id="t-smile" aria-pressed="false">미소</button><button id="t-close" aria-pressed="false">눈 감기</button><button id="t-gaze" aria-pressed="true">시선</button><button id="t-spin" aria-pressed="false">회전</button></div></nav>
+<script type="module">
+// two fingers move and zoom the model, never the page itself (iOS ignores the viewport limits)
+for(const n of ['gesturestart','gesturechange'])document.addEventListener(n,e=>e.preventDefault(),{passive:false}); document.addEventListener('touchmove',e=>{if(e.touches.length>1)e.preventDefault()},{passive:false});
+const $=i=>document.getElementById(i), msg=t=>{$('msg').textContent=t};
+try{
+ const {start,THREE,OrbitControls}=await import('./viewer.js');
+ const rs=await fetch('./character.glb'); if(!rs.ok) throw Error('HTTP '+rs.status);
+ const total=21964056, rd=rs.body.getReader(), parts=[]; let got=0;
+ for(;;){const {done,value}=await rd.read(); if(done)break; parts.push(value); got+=value.length; $('bar').style.width=Math.min(100,got/total*100)+'%'; msg('모델 불러오는 중 '+(got/1048576).toFixed(1)+' MB')}
+ const el=$('stage'), small=matchMedia('(pointer:coarse)').matches;
+ const a=await start(el,await new Blob(parts).arrayBuffer(),{sm:small?2048:4096});
+ $('load').remove();
+ const c=new OrbitControls(a.cam,a.r.domElement); Object.assign(c,{enableDamping:true,dampingFactor:.08,minDistance:.36,maxDistance:7,autoRotateSpeed:1.6,minPolarAngle:.12,zoomToCursor:true,screenSpacePanning:true,keyPanSpeed:22}); c.listenToKeyEvents(window);
+ // one continuous view: orbit, slide and zoom anywhere on the model. Metres; the eye line is 0, the soles are at SOLE
+ const SOLE=-1.381, TOP=.18, FULL=[1.74,(SOLE+TOP)/2,2], tan=Math.tan(a.cam.fov*Math.PI/360), Z0=-.05; let goal=null, moved=false;
+ const home=snap=>{const H=innerHeight, h=FULL[0]*H/(H-document.querySelector('nav').offsetHeight-22), ty=FULL[1]-(h-FULL[0])/2, d=Math.max(h/(2*tan),.8/(2*tan*a.cam.aspect)), r=FULL[2]*Math.PI/180, y=-.32; // keep the shoes above the buttons
+  const T=new THREE.Vector3(0,ty,Z0), P=new THREE.Vector3(Math.sin(y)*Math.cos(r)*d,ty+Math.sin(r)*d,Z0+Math.cos(y)*Math.cos(r)*d); moved=false; if(snap){goal=null;a.cam.position.copy(P);c.target.copy(T);c.update()} else goal={P,T}};
+ $('home').onclick=()=>home(false);
+ const hint=$('hint'); hint.textContent=matchMedia('(pointer:coarse)').matches?'한 손가락 회전 · 두 손가락 이동과 확대 · 두 번 톡 가까이':'끌기 회전 · 오른쪽 끌기 이동 · 휠 확대 · 더블클릭 가까이'; hint.hidden=false; let hintT=0;
+ const used=()=>{goal=null; moved=true; hintT||=setTimeout(()=>{hint.classList.add('off'); setTimeout(()=>hint.hidden=true,600)},3500)}; c.addEventListener('start',used); addEventListener('keydown',e=>{if(e.key.startsWith('Arrow'))used()});
+ // double click / double tap: go to that spot, or back out when already close
+ const ray=new THREE.Raycaster(), cv=a.r.domElement, focus=(x,y)=>{const b=cv.getBoundingClientRect(); a.cam.updateMatrixWorld(); ray.setFromCamera(new THREE.Vector2((x-b.left)/b.width*2-1,1-(y-b.top)/b.height*2),a.cam);
+  if(a.cam.position.distanceTo(c.target)<1.05) return home(false); const p=ray.intersectObject(a.root,true)[0]?.point; if(!p) return; used(); const T=fence(p.clone()), D=a.cam.position.clone().sub(c.target).setLength(.78); goal={T,P:T.clone().add(D)}};
+ const fence=v=>v.set(Math.max(-.3,Math.min(.3,v.x)),Math.max(SOLE+.02,Math.min(TOP,v.y)),Math.max(-.2,Math.min(.08,v.z)));
+ let tap=null; cv.addEventListener('pointerdown',e=>{if(!e.isPrimary)tap=null; else if(!tap||e.timeStamp-tap.t>350)tap={t:e.timeStamp,x:e.clientX,y:e.clientY,n:1}; else tap.n=2});
+ const lift=e=>{if(!tap||e.type=='pointercancel'){tap=null;return} if(Math.hypot(e.clientX-tap.x,e.clientY-tap.y)>14||e.button>0){tap=null;return} if(tap.n==2){tap=null; focus(e.clientX,e.clientY)}}; cv.addEventListener('pointerup',lift); cv.addEventListener('pointercancel',lift);
+ const on=i=>$(i).getAttribute('aria-pressed')=='true'; $('tog').onclick=e=>{const b=e.target.closest('button'); if(b)b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!='true')};
+ const calm=matchMedia('(prefers-reduced-motion:reduce)').matches, m={x:0,y:0}; addEventListener('pointermove',e=>{m.x=e.clientX/innerWidth*2-1;m.y=e.clientY/innerHeight*2-1});
+ const head=a.N('Head'), hair=a.N('HairLong'), eyes=[a.N('EyeR'),a.N('EyeL')], e0=eyes.map(e=>e.position.clone()); let bl=0,sm=0,gx=0,gy=0,next=2,prev=performance.now();
+ home(true); new ResizeObserver(()=>{a.size(); if(!moved)home(true)}).observe(el);
+ const v3=new THREE.Vector3(), v4=new THREE.Vector3();
+ a.r.setAnimationLoop(t=>{const dt=Math.min(.05,(t-prev)/1000)||.016; prev=t; const s=t/1000, k=r=>1-Math.exp(-dt*r);
+  if(goal){a.cam.position.lerp(goal.P,k(6)); c.target.lerp(goal.T,k(6)); if(a.cam.position.distanceTo(goal.P)<.002)goal=null}
+  // the camera never drops below the floor, and the point it looks at stays on the model
+  c.maxPolarAngle=Math.max(1.5,Math.min(2.3,Math.acos(Math.max(-1,Math.min(1,(SOLE+.03-c.target.y)/Math.max(.01,a.cam.position.distanceTo(c.target)))))));
+  c.autoRotate=on('t-spin'); c.update(dt); v4.copy(c.target); fence(c.target); a.cam.position.add(v3.copy(c.target).sub(v4));
+  let q=0; if(!calm&&s>next){const u=(s-next)/.24; if(u>=1)next=s+2.2+Math.random()*3; else q=Math.sin(Math.PI*u)}
+  bl+=((on('t-close')?1:0)-bl)*k(14); a.setMorph('blink',Math.max(bl,q)); sm+=((on('t-smile')?1:0)-sm)*k(9); a.setMorph('smile',sm);
+  // gaze: toward the camera plus the pointer, limited to a natural range
+  let x=0,y=0; if(on('t-gaze')){v3.copy(a.cam.position); const yaw=Math.atan2(v3.x,v3.z+.05), front=Math.abs(yaw)<1.5; if(front){x=Math.max(-1,Math.min(1,yaw*.9+m.x*.45)); y=Math.max(-1,Math.min(1,-m.y*.5))}}
+  gx+=(x-gx)*k(5); gy+=(y-gy)*k(5); eyes.forEach((e,i)=>{e.position.x=e0[i].x+gx*.0045; e.position.y=e0[i].y+gy*.0045*.45});
+  if(head){head.rotation.y=gx*.10; hair.rotation.y=-gx*.08; head.rotation.x=-gy*.05+(calm?0:Math.sin(s*1.1)*.006)}
+  a.render()});
+}catch(e){msg('모델을 열지 못했습니다. 새로고침해 주세요. ('+e.message+')'); console.error(e)}
+</script></body></html>
